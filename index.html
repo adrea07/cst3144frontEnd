@@ -1,4 +1,5 @@
 <!-- cart items display added -->
+ <!-- pre fetch working code in c:\Adrea\week7 lab\indexFrontEnd.html -->
 <html>
     <head>
         <!-- css image color- FFF4E0 -->
@@ -7,7 +8,7 @@
         <link rel="stylesheet" href="style.css">
         <title>COREs After School Class App</title>
         <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
-        <script src="products.js"></script>
+        <!-- <script src="products.js"></script> -->
     </head>
     
     <body>
@@ -91,7 +92,7 @@
                             <p>Spaces: {{ product.availableInventory - cartCount(product.id) }}</p>
                         </div>
                         <figure>
-                            <img v-bind:src="product.image" v-bind:alt="product.title">
+                            <img v-bind:src="apiURL + product.image" v-bind:alt="product.title">
                         </figure>
 
                         <div class="stars">
@@ -110,15 +111,6 @@
                             Out of Stock
                         </button>
 
-
-
-                        <!-- <span v-if="product.availableInventory === cartCount(product.id)">All out!</span>
-                        <span v-else-if="product.availableInventory - cartCount(product.id) < 5">
-                            Only {{product.availableInventory - cartCount(product.id)}} left!
-                        </span>
-                        <span v-else>Buy now!</span> -->
-
-                    
                 </div>
                 </div>
             </div>
@@ -140,7 +132,7 @@
                                 </div>
 
                                 <figure>
-                                    <img :src="item.image" :alt="item.title">
+                                    <img :src="apiURL + item.image" :alt="item.title">
                                 </figure>
                             </div>
                             <button class="remove-btn" v-on:click="removeFromCart(item.id)">
@@ -160,13 +152,20 @@
                 <section class="checkout-form">
                     <h2>Checkout Page</h2>
                     <p>
-                        <strong>First Name:</strong>
-                        <input v-model.trim="order.firstName"/>
+                        <strong>Name:</strong>
+                        <input v-model.trim="order.name"/>
+                    </p>
+                    <p v-if="order.name && !isNameValid" style="color: red;">
+                        <strong>Name must contain letters only.</strong>
                     </p>
                     <p>
-                        <strong>Last Name:</strong>
-                        <input v-model="order.lastName"/>
+                        <strong>Phone Number:</strong>
+                        <input v-model.trim="order.phoneNumber" type="tel"/>
                     </p>
+                    <p v-if="order.phoneNumber && !isPhoneValid" style="color: red;">
+                        <strong>Phone Number must contain numbers only.</strong>
+                    </p>
+                        
                     <p>
                         <strong>Address:</strong>
                         <input v-model="order.address"/>
@@ -204,23 +203,36 @@
                         <input type="radio" id="in-person" value="in-person" v-model="order.method"
                         :disabled="order.trialClass !== order.keepClass">
                         <label for="in-person">In-person </label>
-
-                    <h2>Order Information</h2>
-                    <p>First Name:{{order.firstName}}</p>
-                    <p>Last Name:{{order.lastName}}</p>
-                    <p>Address:{{order.address}}</p>
-                    <p>City:{{order.city}}</p>
-                    <p>State:{{order.state}}</p>
-                    <p>Zip:{{order.zip}}</p>
-                    <p>Trial Class Method:{{order.method}}</p>
-
-                    <button v-on:click="submitForm" :disabled="false">
+                    <p v-if="NamePhoneError" class="placeOrder-message" role="alert">
+                        Name and phone number required!!
+                    </p>
+    
+                    <button v-on:click="submitForm" 
+                            :disabled="false">
                         Place Order
                     </button>
-                    <p v-if="showValidationMessage && !isOrderValid" class="validation-message" role="alert">
-                        Must fill all fields before placing order.
-                    </p>
                 </section>
+                </div>
+
+                <div v-if="showOrderPopup" class="popup-overlay">
+                    <div class="popup-box">
+                        <h2>Order Confirmation</h2>
+                        <h3>Order placed successfully!</h3>
+
+                        <p><strong>Name:</strong> {{ order.name }}</p>
+                        <p><strong>Phone Number:</strong> {{ order.phoneNumber }}</p>
+                        <p><strong>Address:</strong> {{ order.address }}, {{ order.city }}, {{ order.state }}, {{ order.zip }}</p>
+                        <h4>Your Order: </h4>
+                        <ul class="popup-items">
+                            <li v-for="item in cartProducts" :key="item.id">
+                                {{ item.title }} ({{ item.location }}) x {{ item.qty }}: €{{ item.subtotal.toFixed(2) }}
+                            </li>
+                        </ul>
+                        <p><strong>Total:</strong> €{{ cartTotal.toFixed(2) }}</p>
+                        <button @click="closeOrderPopup">
+                            Close
+                        </button>
+                    </div>
                 </div>
             </main>
         </div>
@@ -229,15 +241,17 @@
                 el: '#app',
                 data: {
                     sitename: 'COREs After School Class App',
-                    products: products,
+                    apiURL: 'http://localhost:6001',
+                    products: [],
                     showProduct: true,
                     cart: [],
                     cartError: false,
-                    showValidationMessage: false,
+                    NamePhoneError: false,
+                    showOrderPopup: false,
                     searchText: '',
                     order: {
-                        firstName: '',
-                        lastName: '',
+                        name: '',
+                        phoneNumber: '',
                         address: '',
                         city: '',
                         state: '',
@@ -245,9 +259,9 @@
                         method: '',
                         sortBy: '',
                         sortOrder: 'asc',
-                        trialClass: 'Do not request a trial class',
-                        keepClass: 'Request a trial class',
-                        dontKeepClass: 'Do not request a trial class' 
+                        trialClass: 'Did not request a trial class',
+                        keepClass: 'Requested a trial class',
+                        dontKeepClass: 'Did not request a trial class',
                     },
                     states: {
                         AL: 'Alabama',
@@ -256,7 +270,65 @@
                         NV: 'Nevada'
                     }
                 },
+                created: function() {
+                    this.fetchLessons();
+                },
                 methods: {
+                    fetchLessons: function() {
+                        fetch(this.apiURL + '/lessons')
+                        .then(response => response.json())
+                        .then(responseJSON => {
+                            this.products = responseJSON;
+                        })
+                        .catch(error => {
+                            console.log('Could not load the lessons ',error);
+                        });
+                    },
+                    regOrder: function(items) {
+                        const newOrder = {
+                            name: this.order.name,
+                            phoneNumber: this.order.phoneNumber,
+                            address: this.order.address,
+                            city: this.order.city,
+                            state: this.order.state,
+                            zip: this.order.zip,
+                            lessons: items.map(item => ({
+                                lessonId: item.id,
+                                spaces: item.qty
+                            }))
+                        };
+                        return fetch(this.apiURL + '/orders', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify(newOrder)
+                        })
+                        .then(response => {
+                            if (!response.ok) {
+                                throw new Error('Order could not be registered');
+                            }
+                            return response.json();
+                        });
+                    },
+
+                    updateLesson: function(item) {
+                        const newSpace = item.availableInventory - item.qty;
+
+                        return fetch(this.apiURL + '/lessons/' + item._id, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({ availableInventory: newSpace})
+                        })
+                        .then(response => {
+                            if(!response.ok) {
+                                throw new Error('Could not update item');
+                            }
+                            return response.json();
+                        });
+                    },
                     addToCart: function(product) {
                         if (this.canAddToCart(product)) {
                             this.cart.push(product.id);
@@ -300,13 +372,47 @@
                         }
                     },
                     submitForm: function() {
-                         if (!this.isOrderValid) {
-                            this.showValidationMessage = true;
+                        if (!this.isNameValid || !this.isPhoneValid) {
+                            this.NamePhoneError = true;
                             return;
                         }
+                        this.NamePhoneError = false;
+                        if (
+                            this.order.name.trim() === '' ||
+                            this.order.phoneNumber.trim() === '' ||
+                            this.order.address.trim() === '' ||
+                            this.order.city.trim() === '' ||
+                            this.order.state === '' ||
+                            this.order.zip === '' 
 
-                        this.showValidationMessage = false;
-                        alert('Order Submitted!');
+                        ) {
+                           alert('Fill in all the fields!') ;
+                           return;
+                        }
+
+                        // this.showOrderPopup = true;
+                        const items = this.cartProducts;
+                        this.regOrder(items)
+                        .then(() => Promise.all(items.map(item => this.updateLesson(item))))
+                        .then(() => {
+                            this.showOrderPopup = true;
+                        })
+                        .catch(error => {
+                            alert(`Something went wrong: ${error.message}`);
+                        });
+                    },
+
+                    closeOrderPopup: function() {
+                        this.showOrderPopup = false;
+                        this.cart = [];
+                        this.order.name = '';
+                        this.order.phoneNumber = '';
+                        this.order.address = '';
+                        this.order.city = '';
+                        this.order.state = '';
+                        this.order.zip = '';
+                        this.showProduct = true;
+                        this.fetchLessons();
                     }
                 },
                 computed: {
@@ -372,10 +478,24 @@
                     cartTotal() {
                         return this.cartProducts.reduce((sum, item) => sum + item.subtotal, 0);
                     },
+                    isNameValid() {
+                        return (
+                            typeof this.order.name === 'string' && 
+                        /^[A-Za-z ]+$/.test(this.order.name.trim()) 
+                        );
+                    },
+                    isPhoneValid() {
+                        return (
+                            typeof this.order.phoneNumber === 'string' && 
+                        /^[0-9]+$/.test(this.order.phoneNumber.trim())
+                        );
+                        
+                    },
+
                     isOrderValid() {
                         return (
-                            this.order.firstName.trim() !== '' &&
-                            this.order.lastName.trim() !== '' &&
+                            this.isNameValid &&
+                            this.isPhoneValid &&
                             this.order.address.trim() !== '' &&
                             this.order.city.trim() !== '' &&
                             this.order.state !== '' &&
